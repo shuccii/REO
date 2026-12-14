@@ -212,10 +212,42 @@ if __name__ == '__main__':
     parser.add_argument('arms', nargs='?', default='base,format-only,current,reo')
     parser.add_argument('--model')
     parser.add_argument('--timeout', type=int, default=1800)
+    parser.add_argument('--dry-run', action='store_true', help='Print the validated matrix without calling Claude')
+    parser.add_argument('--max-runs', type=int, help='Reject matrices above this number of planned runs')
     args = parser.parse_args()
-    model = configured_model(args.model)
-    if args.reps < 1 or args.workers < 1: parser.error('reps and workers must be positive')
-    jobs = [(t, a, r) for r in range(1, args.reps + 1) for t in args.tasks.split(',') for a in args.arms.split(',')]
+    try:
+        model = configured_model(args.model)
+        if min(args.reps, args.workers, args.timeout) < 1:
+            raise ValueError('reps, workers and timeout must be positive')
+        tasks, arms = ([item.strip() for item in value.split(',')] for value in (args.tasks, args.arms))
+        if len(set(tasks)) != len(tasks) or len(set(arms)) != len(arms):
+            raise ValueError('Duplicate task or arm')
+        for task in tasks:
+            if task not in PROMPTS or not (BENCH / 'inputs' / task).is_dir():
+                raise ValueError(f'Unknown task or missing fixture: {task!r}')
+        for arm in arms:
+            if arm not in PLUGINS:
+                raise ValueError(f'Unknown arm: {arm!r}')
+            if arm in ('current', 'mi', 'mi-cmd') and not PLUGINS[arm]:
+                setting = 'BENCH_CURRENT_PLUGIN' if arm == 'current' else 'COMPARE_PLUGIN'
+                raise ValueError(f'{arm} requires {setting}')
+            if PLUGINS[arm] is not None:
+                plugin_source(PLUGINS[arm])
+        total = len(tasks) * len(arms) * args.reps
+        if args.max_runs is not None and (args.max_runs < 1 or total > args.max_runs):
+            raise ValueError(f'max-runs must be positive and cover all {total} planned runs')
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    jobs = []
+    for rep in range(1, args.reps + 1):
+        offset = (rep - 1) % len(arms)
+        jobs.extend((task, arm, rep) for task in tasks for arm in arms[offset:] + arms[:offset])
+    if args.dry_run:
+        print(json.dumps({'model': model, 'workers': args.workers, 'timeout_seconds': args.timeout,
+                          'jobs': [{'task': t, 'arm': a, 'rep': r} for t, a, r in jobs]}, indent=2))
+        sys.exit(0)
+    if shutil.which('claude') is None:
+        parser.error('Claude Code CLI (claude) is required; use --dry-run to inspect the matrix')
     with cf.ThreadPoolExecutor(max_workers=args.workers) as pool:
         for result in pool.map(lambda job: run(*job, model=model, timeout=args.timeout), jobs):
             print(*result, flush=True)

@@ -22,6 +22,15 @@ python evals/bench/report.py --output /path/to/report.json
 
 The original positional task/repetition/worker/arm arguments remain supported. Programmatic callers may pass a JSON-serializable `settings` dictionary to `run(...)`; it is passed via `--settings` and included in the identity. Grading also accepts `BENCH_MODEL` when `--model` is absent.
 
+For a small first comparison, run the planner below before committing any model usage. It validates every arm and fixture and prints the job order without launching Claude. Remove only `--dry-run` when ready to execute. Use one worker for latency comparisons; the arm order rotates each repetition. `--max-runs` caps planned benchmark jobs, excluding grading; it is not a spending limit.
+
+```sh
+BENCH_CURRENT_PLUGIN=/path/to/pinned/v0.16.0 python3 evals/bench/run.py \
+  paper_mat 3 1 base,current,reo --model FIXED_MODEL_ID --max-runs 9 --dry-run
+```
+
+This is a whole-plugin comparison on a manuscript fixture, not a reproduction of the earlier research-code case or a test of the bounded executor. Evaluate that executor separately with stage-level receipts and a fixture that includes an unauthorized extra experiment.
+
 ## Retained evidence and reuse
 
 `runs/TASK/ARM-REP/` contains original `inputs/`, the model's mutable `work/`, `prompt.txt`, `rubric.md`, raw `stream.jsonl`, stderr, final output and metadata. Source file hashes and input hashes identify the actual content used. Existing attempts are moved into unique `TASK/history/` directories when replaced; they are never silently deleted. Normal aggregation includes only the active attempt per task/arm/repetition, leaving history for audit.
