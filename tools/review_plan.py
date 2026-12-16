@@ -17,12 +17,8 @@ def plan(mode='standard', task='peer_review', field='', long=False, previous=Fal
         refs+=['references/assessment-rubric.md']
         if mode!='quick':refs+=['references/phase-expectations.md','references/output-template.md']
     # Field probes are selected, not universally loaded.
-    probes={'材料':'materials-ml.md','生物':'bio-experimental.md','医学':'bio-experimental.md',
-            '化学':'chemistry-synthesis.md','物理':'physics-engineering.md','工学':'physics-engineering.md',
-            '地球':'field-observational.md','環境':'field-observational.md','情報':'simulation-theory.md'}
-    chosen=[]
-    for keyword,file in probes.items():
-        if keyword in field and file not in chosen:chosen.append(file)
+    from reo_profile import probes_for
+    chosen=probes_for({'field':field})
     refs+=['references/probes/'+f for f in chosen[:2]]
     if long:refs+=['references/long-manuscripts.md']
     if previous:refs+=['references/local-context-and-continuity.md']

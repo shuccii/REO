@@ -10,7 +10,7 @@ def canonical(value):
 
 
 def build(graph,workspace,context):
-    root=Path(workspace).resolve();nodes={}
+    root=Path(workspace).resolve();nodes={};documents={}
     if not isinstance(context,dict):raise ValueError('context must be an object')
     canonical(context)
     if not isinstance(graph,dict):raise ValueError('graph must be an object')
@@ -25,8 +25,22 @@ def build(graph,workspace,context):
         deps=item.get('depends_on',[])
         if not isinstance(deps,list) or not all(isinstance(x,str) for x in deps):raise ValueError('depends_on must be a list of IDs')
         if path.exists() and not path.is_file():raise ValueError('node path must be a file')
-        nodes[key]={'path':name,'sha256':hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None,
+        nodes[key]={'path':name,'sha256':hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and 'lines' not in item else None,
                     'depends_on':sorted(set(deps)),'always_review':bool(item.get('always_review',False))}
+        if 'lines' in item:
+            span=item['lines']
+            if (not isinstance(span,list) or len(span)!=2 or
+                    any(type(x)!=int for x in span) or not 1<=span[0]<=span[1]
+                    or path.suffix.lower() not in ('.txt','.md')):
+                raise ValueError('expected inclusive text lines [start,end]')
+            nodes[key]['lines']=span
+            if path.is_file():
+                if path not in documents:
+                    documents[path]=path.read_bytes().splitlines(keepends=True)
+                lines=documents[path]
+                if span[1]>len(lines):
+                    raise ValueError('line range exceeds document')
+                nodes[key]['sha256']=hashlib.sha256(b''.join(lines[span[0]-1:span[1]])).hexdigest()
     visiting=set();visited=set()
     def visit(key):
         if key not in nodes:raise ValueError('unknown dependency: '+key)

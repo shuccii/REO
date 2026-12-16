@@ -128,3 +128,57 @@ class ReoCliTests(unittest.TestCase):
     def test_route_mechanical_does_not_invoke_reviewers(self):
         code,r=self.run_cli('route','--task-kind','mechanical')
         self.assertEqual(code,0);self.assertEqual(r['route'],'single_agent')
+    def test_filtered_check_preserves_saved_numbers(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            (p/'a.md').write_text('精度は95.2%で、試料数は120件、温度は300 K。差は−１．２±0.2。')
+            code,r=self.run_cli('check','a.md','--summary','--save','all.json',cwd=d)
+            self.assertEqual(code,0)
+            self.assertNotIn('number_ledger',r['document'])
+            numbers=json.loads((p/'all.json').read_text())['document']['number_ledger']
+            self.assertEqual([n['text'] for n in numbers],['95.2%','120件','300 K','−１．２','0.2'])
+            _,view=self.run_cli('check','a.md','--compact','--ledger','number_ledger',cwd=d)
+            self.assertEqual(view['document']['number_ledger'],numbers)
+            self.assertNotIn('headings',view['document'])
+
+    def test_cell_comparison(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            (p/'a.md').write_text('精度は95.2%。')
+            (p/'data.csv').write_text('accuracy\n95.20\n92.5\n')
+            for row,expected in [(1,0),(2,1),(3,2)]:
+                (p/'map.json').write_text(json.dumps([dict(block=1,text='95.2%',row=row,column='accuracy')]))
+                code,r=self.run_cli('check','a.md','--data','data.csv','--compare','map.json',cwd=d)
+                self.assertEqual(code,expected,r)
+                if code!=2:
+                    self.assertEqual(r['comparisons'][0]['match'],code==0)
+
+    def test_padded_id_and_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            (p/'a.md').write_text('test')
+            (p/'data.csv').write_text('id,split\nA,train\nA ,test\n')
+            code,r=self.run_cli('check','a.md','--data','data.csv','--unit','id','--split','split',cwd=d)
+            self.assertEqual(code,1)
+            self.assertEqual(r['data']['unit_variants'],{'A':['A','A ']})
+            (p/'.reo').mkdir()
+            profile=p/'.reo/profile.md'
+            profile.write_text('- 分野: 数理')
+            self.assertEqual(self.run_cli('check','a.md','--save',str(profile),cwd=d)[0],2)
+            self.assertEqual(profile.read_text(),'- 分野: 数理')
+            for field,probe in [('数理','simulation-theory'),('薬学','bio-experimental')]:
+                self.assertIn('references/probes/'+probe+'.md',self.run_cli('plan','--field',field)[1]['references'])
+
+    def test_line_delta(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            (p/'a.md').write_text('a\nb\nc')
+            nodes=[dict(id=k,path='a.md',lines=[i,i]) for i,k in enumerate('abc',1)]
+            nodes[2]['depends_on']=['a']
+            (p/'graph.json').write_text(json.dumps(dict(nodes=nodes)))
+            self.assertEqual(self.run_cli('state','graph.json','--save','old.json',cwd=d)[0],0)
+            (p/'a.md').write_text('A\nb\nc')
+            code,r=self.run_cli('state','graph.json','--previous','old.json','--summary',cwd=d)
+            self.assertEqual(code,0,r)
+            self.assertEqual(r['delta']['invalidated'],['a','c'])
+            self.assertEqual(r['delta']['reusable_evidence'],['b'])

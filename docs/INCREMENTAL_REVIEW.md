@@ -33,7 +33,7 @@ python3 <plugin root>/tools/reo.py check draft.docx --save .reo/check.json
 ]}
 ```
 
-ノードは安定ID、ファイルへの相対path、任意のdepends_on/always_reviewを持ちます。章、表、主張、保存した計算出力を登録できます。同じファイル内の複数主張も登録できますが、現版のhashはファイル単位のため、変更時はそのファイル全体を再確認します。宣言漏れは自動発見できません。原稿を読んで依存関係を確認してください。
+ノードは安定ID、ファイルへの相対path、任意のdepends_on/always_reviewを持ちます。章、表、主張、保存した計算出力を登録できます。同じファイル内の複数主張も登録できますが、既定のhashはファイル単位のため、変更時はそのファイル全体を再確認します。宣言漏れは自動発見できません。原稿を読んで依存関係を確認してください。
 
 ```bash
 python3 <plugin root>/tools/reo.py state graph.json --context context.json --save .reo/state-1.json
@@ -46,3 +46,19 @@ context.jsonには比較条件(モデル、reasoning設定、データ分割、�
 出力の`delta.invalidated`を再点検し、`always_recheck`と要旨/結論/主張の整合を毎回確認します。データや方法の変更は依存する主張まで伝播します。消えたノードの旧依存も再確認対象に含みます。missingは再利用できません。context変更では全ノードを失効します。循環、未知依存、重複ID、workspace外への参照は拒否します。
 
 `reusable_evidence`は変更のない機械的証拠の再利用候補で、前回の科学的判断の承認ではありません。元の出力と実行証跡を確認してから再利用し、数値の正当性・意味の変化を点検します。グラフ自体が不十分なら全体を読み直します。状態を保存しただけではレビュー完了になりません。
+
+## JSONの絞り込みと照合
+
+```bash
+python3 <plugin root>/tools/reo.py check draft.md --summary --save .reo/check.json
+python3 <plugin root>/tools/reo.py check draft.md --ledger number_ledger --compact
+python3 <plugin root>/tools/reo.py check draft.md --data data.csv --compare map.json
+```
+
+`--compact` は空白を省きます。`--summary` は件数、警告、入力のハッシュ等を返します。`--ledger` は指定した文書台帳（headings、captions、claim_candidates、number_ledger）だけを全件表示します。どの表示でも `--save` には全件を保存します。分担時は保存先と入力ハッシュ、該当ブロックを共有し、元の記述も確認してください。unitとsplitを両方指定すると、前後に空白のある識別子を警告します。unit_variantsで表記揺れを確認し、同一試料か判断してください。
+
+map.json の例は `[{"block":1,"text":"95.2%","row":1,"column":"accuracy"}]` です。blockは台帳の番号、textは台帳の表記、rowはヘッダーを除く1始まりのデータ行です。CSVは同じ単位の数値（この例では95.2）を使います。十進数で完全一致を調べ、不一致は終了コード1、参照不備は2です。丸めや単位換算、実験条件の確認は別途必要です。
+
+## 行単位の差分
+
+graph.jsonのノードに `{"id":"claim:C1","path":"results.md","lines":[8,12],"depends_on":["methods"]}` のように開始行と終了行（1始まり、両端を含む）を指定すると、Markdownとテキストではその範囲だけをハッシュ化します。行の挿入や移動時には範囲と依存関係を更新してください。指定範囲外の変更はそのノードで検出できないため、範囲が不確かな場合はファイル全体を使います。`state --summary` は差分だけを表示し、`--save` には次回用の状態全体を保存します。

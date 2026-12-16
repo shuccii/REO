@@ -6,6 +6,8 @@ import hashlib
 import importlib.util
 import json
 import math
+import unicodedata
+from decimal import Decimal, InvalidOperation
 import os
 import re
 import sys
@@ -46,7 +48,7 @@ def check_document(path):
     blocks=read_docx(path) if suffix=='.docx' else read_text(path)
     numbers=[]
     for i,(level,text) in enumerate(blocks,1):
-        for match in re.finditer(r'(?<![\w])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\s*(?:%|[A-Za-zμ°]+(?:/[A-Za-z]+)?)?',text):
+        for match in re.finditer(r'(?<![A-Za-z_\d])[-+−－＋]?(?:\d+(?:[.．]\d+)?|[.．]\d+)(?:[eEＥｅ][-+−－＋]?\d+)?\s*(?:[%％件]|[A-Za-zμ°]+(?:/[A-Za-z]+)?)?',text):
             numbers.append({'block':i,'text':match.group().strip()})
     return {'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'blocks':len(blocks),
             'headings':[{'block':i,'level':level,'text':text} for i,(level,text) in enumerate(blocks,1) if level],
@@ -55,7 +57,7 @@ def check_document(path):
             'number_ledger':numbers,'locator_note':'Block indices identify parser blocks, not page or line numbers. Open the full block before a finding.'}
 
 
-def check_csv(path,unit=None,split=None,target=None):
+def check_csv(path,unit=None,split=None,target=None,mapping=None,ledger=None):
     with path.open(newline='',encoding='utf-8-sig') as f:
         reader=csv.DictReader(f,strict=True);cols=reader.fieldnames or []
         if len(cols)!=len(set(cols)):raise ValueError('duplicate CSV column names')
@@ -82,13 +84,48 @@ def check_csv(path,unit=None,split=None,target=None):
     result={'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'n_rows':len(rows),'columns':cols,
             'duplicate_rows':duplicates,'missing':missing,'nonfinite':nonfinite,'cross_split_units':overlap,
             'roles':{'unit':unit,'split':split,'target':target}}
+    if unit and split:
+        variants=defaultdict(set)
+        for row in rows:
+            variants[row[unit].strip()].add(row[unit])
+        result['unit_variants']={k:sorted(v) for k,v in variants.items() if len(v)>1}
+        result['padded_ids']=sum(any(row[c]!=row[c].strip() for c in (unit,split)) for row in rows)
     if target:
         from choose_evaluation import recommend
         if nonfinite.get(target) or missing.get(target):
             result['evaluation_recommendation']={'status':'not_run','reason':'Target contains missing or nonfinite values; inspect source before recommending evaluation.'}
         else:
             result['evaluation_recommendation']=recommend(rows,target,unit,None,'auto')
+    if mapping:
+        result['comparisons']=compare_cells(mapping,rows,ledger)
     return result
+
+
+def compare_cells(mapping, rows, ledger):
+    """Compare declared values in identical units, without inferring roles."""
+    rules=json.loads(Path(mapping).read_text(encoding='utf-8'))
+    if not isinstance(rules,list) or not rules:
+        raise ValueError('expected a nonempty comparison list')
+    results=[]
+    for rule in rules:
+        if not isinstance(rule,dict) or set(rule)!={'block','text','row','column'}:
+            raise ValueError('expected block, text, row, column')
+        row=rule['row']
+        if type(row)!=int or not 1<=row<=len(rows) or type(rule['block'])!=int:
+            raise ValueError('invalid row or block')
+        if {'block':rule['block'],'text':rule['text']} not in ledger:
+            raise ValueError('number not found in specified block')
+        cell=rows[row-1][rule['column']]
+        token=unicodedata.normalize('NFKC',rule['text']).replace('−','-')
+        number=re.match(r'[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?',token)
+        try:
+            value=Decimal(cell)
+            if not value.is_finite() or not number:
+                raise ValueError('expected finite numbers')
+            results.append(dict(rule,csv_value=cell,match=Decimal(number.group())==value))
+        except InvalidOperation as exc:
+            raise ValueError('expected numeric CSV cell') from exc
+    return results
 
 
 def save_json(path,data):
@@ -107,9 +144,15 @@ def main(argv=None):
     d=sub.add_parser('doctor');d.add_argument('--workspace',default='.')
     profile=sub.add_parser('profile');profile.add_argument('--workspace',default='.');profile.add_argument('--path')
     c=sub.add_parser('check');c.add_argument('document');c.add_argument('--data');c.add_argument('--unit');c.add_argument('--split');c.add_argument('--target');c.add_argument('--save');c.add_argument('--full',action='store_true',help='Print complete ledgers; default prints first 20 entries with totals')
+    c.add_argument('--compact',action='store_true')
+    view=c.add_mutually_exclusive_group()
+    view.add_argument('--summary',action='store_true')
+    view.add_argument('--ledger',choices=['headings','captions','claim_candidates','number_ledger'])
+    c.add_argument('--compare',help='JSON list of manuscript and CSV cell mappings')
+    c.add_argument('--workspace',default='.')
     r=sub.add_parser('plan');r.add_argument('--mode',choices=['quick','standard','deep'],default='standard');r.add_argument('--task',choices=['audit','peer_review','defense','supervision'],default='peer_review');r.add_argument('--field',default='');r.add_argument('--long',action='store_true');r.add_argument('--previous',action='store_true');r.add_argument('--available-reviewer',action='append');r.add_argument('--risk',choices=RISK_KINDS,action='append',default=[]);r.add_argument('--budget-json')
     routing=sub.add_parser('route');routing.add_argument('--task-kind',choices=TASK_KINDS,default='unknown');routing.add_argument('--mode',choices=['quick','standard','deep'],default='standard');routing.add_argument('--risk',choices=RISK_KINDS,action='append',default=[]);routing.add_argument('--available-reviewer',action='append');routing.add_argument('--budget-json')
-    state=sub.add_parser('state');state.add_argument('graph');state.add_argument('--workspace',default='.');state.add_argument('--context');state.add_argument('--previous');state.add_argument('--save')
+    state=sub.add_parser('state');state.add_argument('--summary',action='store_true');state.add_argument('graph');state.add_argument('--workspace',default='.');state.add_argument('--context');state.add_argument('--previous');state.add_argument('--save')
     execution=sub.add_parser('execute',help='Run only explicit trusted commands with budgets and retained evidence')
     execution.add_argument('plan');execution.add_argument('--workspace',default='.')
     execution.add_argument('--save',required=True);execution.add_argument('--resume',action='store_true')
@@ -128,13 +171,22 @@ def main(argv=None):
             if a.command=='plan':result['review_route']=routing
             code=2 if routing['status']=='blocked' else 0
         elif a.command=='check':
+            if not a.data and (a.compare or a.unit or a.split or a.target):
+                raise ValueError('CSV options require --data')
             result={'document':check_document(Path(a.document)),'data':None,'scientific_validity_assessed':False,
                     'limitations':['Number ledger and claim candidates require semantic verification; no automated manuscript-to-data correspondence is inferred.'],
                     'summary':[]}
             if a.data:
-                result['data']=check_csv(Path(a.data),a.unit,a.split,a.target);data=result['data']
+                result['data']=check_csv(Path(a.data),a.unit,a.split,a.target,a.compare,result['document']['number_ledger'])
+                data=result['data']
+                if a.compare:
+                    checks=data.pop('comparisons')
+                    result['comparisons']=checks
+                    mismatches=sum(not item['match'] for item in checks)
+                    if mismatches:
+                        result['summary'].append(f'numeric mismatches: {mismatches}')
                 if not (a.unit and a.split):result['limitations'].append('Unit/split roles not supplied; cross-split unit overlap not assessed.')
-                for name,value in [('duplicate rows',data['duplicate_rows']),('units spanning splits',len(data['cross_split_units'] or [])),
+                for name,value in [('rows with padded identifiers',data.get('padded_ids')),('duplicate rows',data['duplicate_rows']),('units spanning splits',len(data['cross_split_units'] or [])),
                                    ('missing cells',sum(data['missing'].values())),('nonfinite numeric values',sum(data['nonfinite'].values()))]:
                     if value:result['summary'].append(f'{name}: {value}')
                 if data.get('evaluation_recommendation',{}).get('warnings'):result['summary']+=data['evaluation_recommendation']['warnings']
@@ -142,11 +194,23 @@ def main(argv=None):
             code=1 if result['summary'] else 0
             if not result['summary']:result['summary']=['Deterministic checks completed; scientific validity is unassessed.']
             if a.save:
-                protected={Path(a.document).resolve()}
+                protected={Path(a.document).resolve(),resolve_path(workspace=a.workspace).resolve(),
+                           (Path(a.workspace)/'.reo/profile.md').resolve(),Path.home()/'.config/reo/profile.md'}
+                if a.compare:protected.add(Path(a.compare).resolve())
                 if a.data:protected.add(Path(a.data).resolve())
-                if Path(a.save).resolve() in protected:raise ValueError('save path must not overwrite input document or CSV')
+                if Path(a.save).resolve() in protected:raise ValueError('save path must not overwrite input document or CSV, mapping or profile')
                 save_json(a.save,result)
-            if not a.full:
+            if a.summary or a.ledger:
+                for key in ('headings','captions','claim_candidates','number_ledger'):
+                    if key != a.ledger:
+                        result['document'][key+'_total']=len(result['document'].pop(key))
+                if a.summary and 'comparisons' in result:
+                    result['comparison_count']=len(result.pop('comparisons'))
+                    result['mismatch_count']=mismatches
+                if a.data and a.summary:
+                    result['data']={k:data[k] for k in ('path','sha256','roles','n_rows')}
+                result['limitations'].append('Filtered view; inspect complete evidence before review.')
+            if not (a.full or a.summary or a.ledger):
                 for key in ('headings','captions','claim_candidates','number_ledger'):
                     values=result['document'][key]
                     result['document'][key+'_total']=len(values)
@@ -170,7 +234,12 @@ def main(argv=None):
                 if a.context:inputs.add(Path(a.context).resolve())
                 if Path(a.save).resolve() in inputs:raise ValueError('save path must not overwrite graph, previous state or evidence')
                 save_json(a.save,current)
-        print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False));return code
+            if a.summary:
+                result.pop('state')
+        compact=getattr(a,'compact',False) or getattr(a,'summary',False)
+        formatting={'separators':(',',':')} if compact else {'indent':2}
+        print(json.dumps(result,ensure_ascii=False,allow_nan=False,**formatting))
+        return code
     except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile,ParseError,csv.Error) as error:
         print(json.dumps({'error':str(error)},ensure_ascii=False));return 2
 
