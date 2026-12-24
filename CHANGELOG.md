@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.1
+
+- `scripts/thesis_skeleton.py`: PDF 抽出で `pymupdf` (`fitz`) を `pypdf` より優先し、`pypdf` 利用時の警告出力を抑制。空行なしで並ぶ複数図キャプション（1 ページ 2 図など）を独立ブロックとして分離し、図参照の誤検出を解消。
+- `tools/reo.py`: PDF 点検時に `visual_inspection_required: true` と `pdf_visual_hint`（`pages=` なしでの視覚確認案内）を付与。
+- `tools/review_plan.py` / `skills/research-review-workflow/SKILL.md`: Standard/Deep（非 defense）の返却に `required_headings` と `finding_format` を埋め込み、PDF 視覚確認フォールバック（`Read` で `pages=` なし）と 7 見出し遵守を明記。
+
 ## 0.20.0
 
 - `reo.py start` でプロファイル読込・読込計画・レビュー経路・初期トリアージを 1 コマンドに統合。`review_plan.py` に `--methods`・`--slim`・`mode_summary`・`model_routing` を追加し、主要スキル・参照ファイルの重複説明を圧縮。

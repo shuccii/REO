@@ -272,7 +272,7 @@ class AdaptersAndStructureTests(unittest.TestCase):
             json.loads((ROOT / '.claude-plugin/marketplace.json').read_text())['plugins'][0]['version'],
             json.loads((ROOT / '.codex-plugin/plugin.json').read_text())['version'],
         ]
-        self.assertEqual(versions, ['0.20.0', '0.20.0', '0.20.0'])
+        self.assertEqual(versions, ['0.20.1', '0.20.1', '0.20.1'])
         readme = (ROOT / 'README.md').read_text()
         self.assertLess(readme.index('## 実行範囲・予算を守り、証跡から再開する'), readme.index('## ライセンス'))
         self.assertLess(readme.index('## ライセンス'), readme.index('## 謝辞'))
@@ -284,6 +284,31 @@ class AdaptersAndStructureTests(unittest.TestCase):
             'assets/review-lite.schema.json',
         ):
             self.assertTrue((ROOT / rel).is_file(), rel)
+
+
+    def test_pdf_caption_splitting_and_v0201_plan_guidance(self):
+        from thesis_skeleton import CAPTION, _split_pdf_page_blocks
+        from reo import _check_figure_table_refs
+        from review_plan import plan
+
+        page_text = (
+            'Body mentions Fig. 1 and Fig. 2.\n'
+            'Fig. 1 first figure caption\n'
+            'Fig. 2 second figure caption\n'
+        )
+        blocks = _split_pdf_page_blocks(page_text)
+        self.assertEqual(len(blocks), 3)
+        refs = _check_figure_table_refs(blocks, CAPTION)
+        self.assertEqual(refs['defined']['fig'], [1, 2])
+        self.assertEqual(refs['missing_captions'], [])
+
+        p = plan(mode='standard', task='peer_review')
+        self.assertEqual(len(p['required_headings']), 8)
+        self.assertIn('finding_format', p)
+
+        skill = (ROOT / 'skills/research-review-workflow/SKILL.md').read_text()
+        self.assertIn('without `pages=`', skill)
+        self.assertIn('plan.required_headings', skill)
 
 
 if __name__ == '__main__':

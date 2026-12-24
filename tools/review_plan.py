@@ -16,6 +16,19 @@ MODEL_ROUTING = {
 }
 
 
+REQUIRED_HEADINGS = [
+    '# <対象>のレビュー',
+    '## 前提',
+    '## 良い点',
+    '## 主張と根拠の対応',
+    '## 指摘(重大な順)',
+    '## 前回からの変化',
+    '## 10観点の確認状況',
+    '## 次にやること(優先順)',
+]
+FINDING_FORMAT = '### N. 【致命的|重大|中|軽】<要約>(場所 → 主張ID) + 問題点 / 修正案 / 修正できたと判断する条件'
+
+
 def plan(mode='standard', task='peer_review', field='', methods='', long=False, previous=False, slim=False):
     if mode not in ('quick', 'standard', 'deep') or task not in ('audit','peer_review','defense','supervision'):
         raise ValueError('invalid mode or task')
@@ -35,10 +48,14 @@ def plan(mode='standard', task='peer_review', field='', methods='', long=False, 
     if long:refs+=['references/long-manuscripts.md']
     if previous:refs+=['references/local-context-and-continuity.md']
     if task!='defense' and mode!='quick':refs+=['references/substantive-review.md']
-    return dict(mode=mode,task=task,mode_summary=MODE_SUMMARIES[mode],model_routing=MODEL_ROUTING,
+    result=dict(mode=mode,task=task,mode_summary=MODE_SUMMARIES[mode],model_routing=MODEL_ROUTING,
                 references=refs,required_output=output,invariants=invariants,
                 cross_claim_check=True,scope='targeted' if mode=='quick' else 'whole_requested_scope',
                 escalation='Expand scope for central-claim risk, dependency change or cross-chapter contradiction; report budget limits.')
+    if task!='defense' and mode!='quick':
+        result['required_headings']=list(REQUIRED_HEADINGS)
+        result['finding_format']=FINDING_FORMAT
+    return result
 
 
 def main(argv=None):

@@ -26,6 +26,8 @@ If no profile exists, infer the field, methods and phase from the material, stat
 - Compute before any numerical finding (`tools/` or Python); keep command and value, or state **未計算**. Never invent execution or raw data. Use `../research-ml-workflow/references/statistical-comparison.md` for comparisons.
 - Every finding carries severity, mechanism, correction and acceptance condition; preserve supported strengths; prioritize conclusion impact.
 - For large local manuscripts (`.md/.txt/.docx/.pptx/.tex/.ipynb/.pdf`), triage with `reo.py check <file> --summary --compact` and inspect `--ledger number_ledger --compact` or saved `--save` evidence; summary counts alone never establish coverage.
+- For PDF manuscripts, `reo.py` text extraction is for triage only and cannot inspect figures or math fonts reliably; open the PDF visually (in Claude Code, if `Read` with `pages=` fails due to missing `pdftoppm`, call `Read(file_path=...)` **without `pages=`** to inspect all pages and figures directly).
+- For Standard/Deep reviews (non-defense), use the exact seven Japanese headings in `plan.required_headings` / `references/output-template.md` without renaming or omitting sections, and include 修正案 and 修正できたと判断する条件 in every finding.
 - Check implications for abstract/conclusion and dependent claims; central-claim risk or contradiction expands scope.
 - Never self-certify scientific validity from unit tests or schema checks. Consequential conclusions require independent semantic review; if unavailable, mark preliminary and keep the gate pending.
 - For defense, ask one question at a time, wait through silence/self-correction, and give feedback afterwards unless asked.

@@ -220,7 +220,7 @@ def check_document(path):
     if suffix == '.ipynb':
         doc_checks['notebook_audit'] = audit_notebook(path)
 
-    return {
+    doc_result = {
         'path': str(path),
         'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
         'blocks': len(blocks),
@@ -231,6 +231,13 @@ def check_document(path):
         'document_checks': doc_checks,
         'locator_note': 'Block indices identify parser blocks, not page or line numbers. Open the full block before a finding.',
     }
+    if suffix == '.pdf':
+        doc_result['visual_inspection_required'] = True
+        doc_result['pdf_visual_hint'] = (
+            'PDF text extraction omits figures/plots and can garble math exponents; '
+            'inspect figures visually via Read(file_path) without pages= if page-range rendering is unavailable.'
+        )
+    return doc_result
 
 
 def check_csv(path, unit=None, split=None, target=None, mapping=None, ledger=None):
@@ -414,6 +421,8 @@ def _run_check(document, data=None, unit=None, split=None, target=None, compare=
         'limitations': ['Number ledger and claim candidates require semantic verification; no automated manuscript-to-data correspondence is inferred.'],
         'summary': [],
     }
+    if doc.get('visual_inspection_required'):
+        result['limitations'].append(doc['pdf_visual_hint'])
     doc_checks = doc.get('document_checks', {})
     refs = doc_checks.get('figure_table_refs', {})
     if refs.get('missing_captions'):

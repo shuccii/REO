@@ -236,32 +236,52 @@ def read_ipynb(path):
     return blocks
 
 
+def _split_pdf_page_blocks(text):
+    """Split extracted PDF page text into blocks while isolating caption lines."""
+    blocks, buf = [], []
+
+    def flush():
+        if buf:
+            cleaned = ' '.join(' '.join(s.split()) for s in buf).strip()
+            if cleaned:
+                blocks.append((0, cleaned))
+            buf.clear()
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            flush()
+        elif CAPTION.match(stripped):
+            flush()
+            blocks.append((0, ' '.join(stripped.split())))
+        else:
+            buf.append(stripped)
+    flush()
+    return blocks
+
+
 def read_pdf(path):
-    try:
-        from pypdf import PdfReader
-        reader = PdfReader(str(path))
-        blocks = []
-        for idx, page in enumerate(reader.pages, 1):
-            blocks.append((1, f'Page {idx}'))
-            text = page.extract_text() or ''
-            for para in re.split(r'\n\s*\n', text):
-                cleaned = ' '.join(para.split()).strip()
-                if cleaned:
-                    blocks.append((0, cleaned))
-        return blocks
-    except ImportError:
-        pass
+    # Prefer PyMuPDF (fitz) for cleaner math/font extraction and quieter stderr.
     try:
         import fitz
         doc = fitz.open(str(path))
         blocks = []
         for idx, page in enumerate(doc, 1):
             blocks.append((1, f'Page {idx}'))
-            text = page.get_text('text') or ''
-            for para in re.split(r'\n\s*\n', text):
-                cleaned = ' '.join(para.split()).strip()
-                if cleaned:
-                    blocks.append((0, cleaned))
+            blocks.extend(_split_pdf_page_blocks(page.get_text('text') or ''))
+        return blocks
+    except ImportError:
+        pass
+    try:
+        import logging
+        from pypdf import PdfReader
+        for logger_name in ('pypdf', 'pypdf._reader'):
+            logging.getLogger(logger_name).setLevel(logging.ERROR)
+        reader = PdfReader(str(path))
+        blocks = []
+        for idx, page in enumerate(reader.pages, 1):
+            blocks.append((1, f'Page {idx}'))
+            blocks.extend(_split_pdf_page_blocks(page.extract_text() or ''))
         return blocks
     except ImportError as exc:
         raise ValueError('PDF support requires optional package pypdf or pymupdf') from exc
