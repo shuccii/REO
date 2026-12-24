@@ -264,6 +264,7 @@ def main(argv=None):
     parser.add_argument('--task', choices=['auto', 'regression', 'classification'], default='auto')
     parser.add_argument('--n-boot', type=int, default=2000)
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--compact', action='store_true', help='emit compact single-line JSON')
     args = parser.parse_args(argv)
     try:
         import numpy  # noqa: F401
@@ -283,7 +284,8 @@ def main(argv=None):
     except (OSError, ValueError) as error:
         print(json.dumps({'error': str(error)}))
         return 2
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    fmt = {'separators': (',', ':')} if args.compact else {'indent': 2}
+    print(json.dumps(report, ensure_ascii=False, **fmt))
     return 1 if report['warnings'] else 0
 
 

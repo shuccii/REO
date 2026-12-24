@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Re.O lite review ledger 0.1.0",
+  "description": "Compact review ledger for day-to-day diff tracking and deterministic Markdown rendering.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "target",
+    "mode",
+    "premises",
+    "strengths",
+    "claims",
+    "findings",
+    "previous_changes",
+    "coverage",
+    "next_actions"
+  ],
+  "properties": {
+    "schema_version": { "const": "0.1.0" },
+    "target": { "type": "string", "minLength": 1 },
+    "mode": { "type": "string", "enum": ["audit", "peer_review", "defense", "supervision"] },
+    "premises": {
+      "type": "object",
+      "required": ["scope", "profile", "tools", "independent_review"],
+      "properties": {
+        "scope": { "type": "string" },
+        "profile": { "type": "string" },
+        "tools": { "type": "string" },
+        "independent_review": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "strengths": { "type": "array", "items": { "type": "string" } },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "locator", "evidence", "status"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "text": { "type": "string", "minLength": 1 },
+          "locator": { "type": "string" },
+          "evidence": { "type": "string" },
+          "status": { "type": "string", "enum": ["支持される", "限定的", "根拠不足", "矛盾", "未評価"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "summary", "locator", "claim_id", "mechanism", "correction", "acceptance_condition", "status"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "severity": { "type": "string", "enum": ["致命的", "重大", "中", "軽", "critical", "major", "medium", "minor"] },
+          "summary": { "type": "string", "minLength": 1 },
+          "locator": { "type": "string" },
+          "claim_id": { "type": "string" },
+          "mechanism": { "type": "string", "minLength": 1 },
+          "alternative": { "type": "string" },
+          "computation": { "type": "string" },
+          "correction": { "type": "string", "minLength": 1 },
+          "acceptance_condition": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["open", "resolved", "partially_improved", "recurred", "unverified"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "previous_changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding_id", "status", "evidence"],
+        "properties": {
+          "finding_id": { "type": "string" },
+          "status": { "type": "string" },
+          "evidence": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "coverage": { "type": "string" },
+    "next_actions": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

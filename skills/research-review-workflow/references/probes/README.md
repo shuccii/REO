@@ -12,6 +12,7 @@ Read only the probe files that match the user's field and methods (from `RESEARC
 | Physics, mechanical, electrical, civil and other engineering measurements | [physics-engineering.md](physics-engineering.md) |
 | Numerical simulation, analytic theory, mathematical models | [simulation-theory.md](simulation-theory.md) |
 | Field studies, epidemiology, ecology, social or observational data | [field-observational.md](field-observational.md) |
+| General machine learning, statistical modeling, data analysis across disciplines | [data-ml-general.md](data-ml-general.md) |
 
 Rules common to all probes:
 

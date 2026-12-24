@@ -80,6 +80,16 @@ stdoutは1 MiBまで。終了コード0だけでは成功になりません。
 失敗した工程の観測使用量も累積します。LLM callsをtool呼出数やturn数で代用しません。
 モデル呼出し用adapterは利用者の実行環境に合わせて別途用意し、提供元の実測を返します。
 通常のClaude/Codexのstream出力をそのままこのreceiptと解釈することはできません。
+代わりに同梱の標準ライブラリ adapter で変換できます：
+
+```bash
+python3 <plugin root>/tools/adapters/claude_receipt.py --from-stream stream.jsonl
+python3 <plugin root>/tools/adapters/codex_receipt.py --from-jsonl events.jsonl
+```
+
+実コマンドを包む場合は `--` 以降にコマンドを指定します。観測できなかった指標（`llm_calls` など）は
+`null` のまま返し、turn 数や tool 数で代用しません。`--review-actor` と `--review-decision` を
+付ける場合も、実際に独立した確認が完了した結果だけを渡してください。
 
 **費用・tokenの厳密な実行中上限ではありません。** opaqueなプロセスが上限を超えて
 消費しても、その使用量を終了後にしか返さない場合があります。見積りで起動を制限し、

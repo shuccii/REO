@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0
+
+- `reo.py start` でプロファイル読込・読込計画・レビュー経路・初期トリアージを 1 コマンドに統合。`review_plan.py` に `--methods`・`--slim`・`mode_summary`・`model_routing` を追加し、主要スキル・参照ファイルの重複説明を圧縮。
+- 全 CLI（`reo.py`, `reo_profile.py`, `review_plan.py`, `auto_test.py`, `compare_models.py`, `choose_evaluation.py`, 検証ツール群）に `--compact` を追加。
+- 汎用 ML/データ解析プローブ `data-ml-general.md` を追加し、`reo_profile.py` で英語キーワード・手法ベースの選択に対応。
+- `thesis_skeleton.py` / `reo.py check` を `.pptx` / `.tex` / `.ipynb`（実行順・未実行・エラー・非有限出力監査）および任意依存での `.pdf` に対応。桁区切りカンマ数値、`section`/`context` 付与、図表参照チェック、Markdown 表の列数/合計行検算、`compare_cells` の丸め許容・単位換算（`tolerance`, `scale`）を追加。
+- 未統合だった保存済み分割の検証ツール（`split_audit.py`, `baseline_compare.py`）を取り込み、適用領域チェック `domain_check.py` を新規実装。
+- 軽量レビュースキーマ `assets/review-lite.schema.json` (v0.1.0)、`reo.py scaffold-graph` / `scaffold-review` / `render` を追加。
+- `tools/adapters/claude_receipt.py` / `codex_receipt.py`（Claude `stream-json` / Codex JSONL → `execution.py` receipt 変換）、`agents/independent-reviewer.md`、`commands/reo-check.md` / `reo-review.md` を追加。
+- `README.md` の見出し順序を整理。
+
 ## 0.19.0
 
 - atomic checkpointと同時実行lock。入力/context/実行エンジン/祖先証跡/出力hashを検査して再開。

@@ -96,6 +96,7 @@ codex plugin add reo@reo
 | 物理・機械・電気・土木などの工学測定 | `physics-engineering.md` |
 | 数値シミュレーション・理論 | `simulation-theory.md` |
 | フィールド調査・疫学・社会調査 | `field-observational.md` |
+| 汎用的な機械学習・統計モデリング・データ解析 | `data-ml-general.md` |
 
 ## 分野別の確認ツール(任意)
 
@@ -119,6 +120,9 @@ uv pip install -r requirements/bio.txt       # 生物(Biopython)
 | `tools/choose_evaluation.py data.csv --target y --group sample` | データから、分割の仕方(グループ・時系列・一個抜きなど)、繰り返し回数、指標、比較の基準を勧める | なし |
 | `tools/smiles_check.py data.csv --split-column split` | SMILES の誤り、重複、学習・評価データ間の分子と骨格の重なり | chem |
 | `tools/sequence_identity.py train.fasta test.fasta` | 学習・評価データ間で配列が似すぎていないか | bio |
+| `tools/split_audit.py data.csv --splits splits.csv --id id --features x1 x2` | 保存済み分割のグループ重複・特徴量重複・時系列リークの監査 | なし |
+| `tools/baseline_compare.py data.csv --splits splits.csv --audit audit.json --target y --predictions pred.csv` | 監査済み分割で固定回帰ベースライン(mean / ridge / knn)を評価 | base |
+| `tools/domain_check.py data.csv --splits splits.csv --audit audit.json` | 学習データの距離・特徴量範囲外への外挿点を検出 | base |
 
 終了コードは 0 = 問題なし、1 = 問題あり、2 = 入力の誤りまたはパッケージ未導入です。ツールの結果は入力に対する計算であり、測定や主張そのものの正しさを保証するものではありません。
 
@@ -189,6 +193,51 @@ uv pip install -r requirements/bio.txt       # 生物(Biopython)
 - 根拠の範囲を超える主張(因果、一般化、性能の高さ)をしません。
 - 提出、送信、投稿、教員への連絡は行いません。点検の結果は助言であり、指導教員の承認の代わりになりません。
 
+## 点検の深さを選ぶ
+
+「この節だけ短く」はQuick、「原稿全体を点検」はStandard、「計算や根拠ファイルまで詳しく」はDeepとして扱います。既定はStandardです。どの経路でも、未計算の数値を断定せず、実際に読んだ範囲を示します。Quickは全体点検の代わりにはなりません。詳しくは[モードの基準](skills/research-review-workflow/references/modes.md)。
+
+比較評価の再現手順と使用量の記録は[ベンチマーク手順](docs/BENCHMARK.md)を参照してください。トークン/費用の削減率は、実モデルで比較するまで効果として表記しません。
+
+## 環境確認・一括起動・一括点検・差分再レビュー
+
+利用者の作業フォルダから、次のように実行できます。`<plugin root>`をインストール先に置き換えてください。
+
+```bash
+python3 <plugin root>/tools/reo.py doctor --compact
+python3 <plugin root>/tools/reo.py start draft.md --mode standard --slim --compact
+python3 <plugin root>/tools/reo.py check draft.md --data data.csv --unit sample --split split --save .reo/check.json --compact
+```
+
+`check` は `.md / .txt / .docx / .pptx / .tex / .ipynb`（任意パッケージ導入時は `.pdf`）に対応し、図表参照、Markdown 表の列数/合計行、Notebook の実行順・未実行・エラー/非有限出力も点検します。`scaffold-graph` で差分確認用の `graph.json`、`scaffold-review`（`--lite` で軽量版）でスキーマ準拠のレビュー JSON 下書き、`render` で `output-template.md` 準拠の Markdown を生成できます。
+
+列の役割は指定したものを使い、科学的妥当性の判定はレビューで行います。点検の事実を短く返し、`--save`の証拠は全件残します。プロジェクトの`.reo/profile.md`はグローバル設定より優先します。原稿改訂時の依存関係と使い方は[差分再レビュー](docs/INCREMENTAL_REVIEW.md)を参照してください。
+
+## 分担を必要な箇所に絞る
+
+定型の点検は単独で行い、結論・統計設計・データ漏洩・実装変更などには独立した確認を割り当てます。Quickでも必須確認は省略しません。予算や確認役の不足は明示し、計画を作っただけで確認完了とは報告しません。[分担と予算の基準](docs/REVIEW_ROUTING.md)にCLI例があります。
+
+正常な原稿、情報不足、部分対応、章間矛盾、模擬質疑の開始を扱う[追加評価課題](docs/EVALUATION_CASES.md)も用意しました。実モデルでの精度・費用削減はこれから測定する項目です。
+
+## 実行範囲・予算を守り、証跡から再開する
+
+最小実装と効果検証を分け、承認済みの工程・追加実験上限・レビュー予算を実行前に固定できます。
+使用量が不明なら次の工程へ進まず、中断後も過去の消費を引き継ぎます。再利用はhashが一致する
+機械的証跡に限り、独立レビューと全体整合確認は毎回行います。
+
+```bash
+python3 <plugin root>/tools/reo.py execute plan.json --workspace . --save .reo/run.json
+python3 <plugin root>/tools/reo.py execute plan.json --workspace . --save .reo/run.json --resume
+```
+
+POSIX用のローカルexecutorです。Claude Code / Codex の JSONL 出力を receipt に変換する adapter（`tools/adapters/claude_receipt.py`, `tools/adapters/codex_receipt.py`）を同梱しています。
+費用・tokenは事前見積りと工程終了後の実測による制御で、提供元側の厳密な上限ではありません。
+コマンドは信頼するものだけを指定します。詳しくは[実行と再開](docs/EXECUTION.md)。
+
+[機構別評価](docs/MEASUREMENT.md)では、固定条件の比較計画とオフライン集計を作れます。
+失敗・再試行分も費用へ含め、未計測を0とせず、1因子だけが異なる組合せを比較します。
+実モデルでの一般的な費用削減・品質の非劣性は、機能を実装しただけでは確認できません。
+
 ## 品質の確認状況
 
 自動テストに加えて、問題を仕込んだ架空の原稿で、Re.O あり・なしの出力を比べています(2026-10-30)。
@@ -224,7 +273,9 @@ python3 -B scripts/validate_research_review.py --json review-report.json
 ├── .claude-plugin/   # Claude Code 用(plugin.json, marketplace.json)
 ├── .codex-plugin/    # Codex 用(plugin.json)
 ├── skills/           # スキル本体
-├── tools/            # 分野別の確認ツール(任意)
+├── agents/           # 独立レビュー用サブエージェント定義
+├── commands/         # ショートカットコマンド(/reo-check, /reo-review)
+├── tools/            # 分野別の確認ツール・CLI・adapter(任意)
 ├── requirements/     # 確認ツールの依存パッケージ
 ├── assets/           # 検証用の JSON スキーマ
 ├── scripts/          # 検証スクリプト
@@ -238,53 +289,8 @@ MIT License(`LICENSE` を参照)。
 
 ## バージョン
 
-現在の版は 0.19.0 です。変更の要点は [CHANGELOG.md](CHANGELOG.md) を参照してください。
+現在の版は 0.20.0 です。変更の要点は [CHANGELOG.md](CHANGELOG.md) を参照してください。
 
 ## 謝辞
 
 systematic-debugging などの作業手順は、[Superpowers](https://github.com/obra/superpowers) の考え方を参考にしています。
-
-
-## 点検の深さを選ぶ
-
-「この節だけ短く」はQuick、「原稿全体を点検」はStandard、「計算や根拠ファイルまで詳しく」はDeepとして扱います。既定はStandardです。どの経路でも、未計算の数値を断定せず、実際に読んだ範囲を示します。Quickは全体点検の代わりにはなりません。詳しくは[モードの基準](skills/research-review-workflow/references/modes.md)。
-
-比較評価の再現手順と使用量の記録は[ベンチマーク手順](docs/BENCHMARK.md)を参照してください。トークン/費用の削減率は、実モデルで比較するまで効果として表記しません。
-
-
-## 環境確認・一括点検・差分再レビュー
-
-利用者の作業フォルダから、次のように実行できます。`<plugin root>`をインストール先に置き換えてください。
-
-```bash
-python3 <plugin root>/tools/reo.py doctor
-python3 <plugin root>/tools/reo.py check draft.md --data data.csv --unit sample --split split --save .reo/check.json
-```
-
-列の役割は指定したものを使い、科学的妥当性の判定はレビューで行います。点検の事実を短く返し、`--save`の証拠は全件残します。プロジェクトの`.reo/profile.md`はグローバル設定より優先します。原稿改訂時の依存関係と使い方は[差分再レビュー](docs/INCREMENTAL_REVIEW.md)を参照してください。
-
-
-## 分担を必要な箇所に絞る
-
-定型の点検は単独で行い、結論・統計設計・データ漏洩・実装変更などには独立した確認を割り当てます。Quickでも必須確認は省略しません。予算や確認役の不足は明示し、計画を作っただけで確認完了とは報告しません。[分担と予算の基準](docs/REVIEW_ROUTING.md)にCLI例があります。
-
-正常な原稿、情報不足、部分対応、章間矛盾、模擬質疑の開始を扱う[追加評価課題](docs/EVALUATION_CASES.md)も用意しました。実モデルでの精度・費用削減はこれから測定する項目です。
-
-## 実行範囲・予算を守り、証跡から再開する
-
-最小実装と効果検証を分け、承認済みの工程・追加実験上限・レビュー予算を実行前に固定できます。
-使用量が不明なら次の工程へ進まず、中断後も過去の消費を引き継ぎます。再利用はhashが一致する
-機械的証跡に限り、独立レビューと全体整合確認は毎回行います。
-
-```bash
-python3 <plugin root>/tools/reo.py execute plan.json --workspace . --save .reo/run.json
-python3 <plugin root>/tools/reo.py execute plan.json --workspace . --save .reo/run.json --resume
-```
-
-POSIX用のローカルexecutorです。モデル呼出しには実行環境に合うreceipt adapterが必要です。
-費用・tokenは事前見積りと工程終了後の実測による制御で、提供元側の厳密な上限ではありません。
-コマンドは信頼するものだけを指定します。詳しくは[実行と再開](docs/EXECUTION.md)。
-
-[機構別評価](docs/MEASUREMENT.md)では、固定条件の比較計画とオフライン集計を作れます。
-失敗・再試行分も費用へ含め、未計測を0とせず、1因子だけが異なる組合せを比較します。
-実モデルでの一般的な費用削減・品質の非劣性は、機能を実装しただけでは確認できません。

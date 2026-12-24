@@ -30,11 +30,11 @@ For research audits, thesis/paper review, research-plan evaluation, or interim/f
 
 ## Plugin paths
 
-`<plugin root>` is the directory two levels above this `SKILL.md`; it contains `tools/`, `scripts/` and `assets/`. In Claude Code it is also `${CLAUDE_PLUGIN_ROOT}`. Call bundled tools and scripts by that absolute path (for example `python3 <plugin root>/tools/reo_profile.py`) and keep the working directory in the user's workspace, so that data, report and output paths stay relative to the workspace. Do not `cd` into the plugin. Every `tools/...`, `scripts/...` or `assets/...` path in this skill and its references means `<plugin root>/...`.
+`<plugin root>` is two levels above this `SKILL.md` (`${CLAUDE_PLUGIN_ROOT}` in Claude Code). Call bundled tools by absolute path with the user's workspace as cwd; do not `cd` into the plugin.
 
 ## User profile
 
-At the start, run `python3 <plugin root>/tools/reo_profile.py` (standard library only; see *Plugin paths*), or read `~/.config/reo/profile.md` directly. If the profile exists, use its field, methods, phase and institution to choose probes, criteria and templates, and state which ones you used. If it does not exist, infer the field, methods and phase from the material, use the matching probes, state the inference in one line, and suggest the `setup-profile` skill once; do not block the task. The current request overrides the profile.
+Run `python3 <plugin root>/tools/reo_profile.py` (or read `~/.config/reo/profile.md`) to pick probes and criteria. If missing, infer the field, methods and phase from the material, state it in one line, suggest `setup-profile` once, and do not block the task. Current request overrides the profile.
 
 ## Recommended task graph
 
@@ -60,6 +60,7 @@ Use [execution, review and recovery](../orchestrate-work/references/execution-co
 - Retain raw predictions or sufficient arrays to recompute reported metrics.
 - Report variation across folds, seeds, or independent repeats where the design allows it.
 - Support every comparative claim (model A better than B, treatment changes the outcome) with a statistical comparison on independent units: read [statistical comparison](references/statistical-comparison.md) and let the tools choose the method: `tools/choose_evaluation.py` for the validation scheme and metrics, `tools/compare_models.py` for model comparisons, `tools/auto_test.py` for comparisons between conditions. Report the decision path. Report the difference with its CI, the test, n and the correction for multiple comparisons. Compare errors with measurement repeatability when replicate measurements exist.
+- When saved train/test split CSVs exist, audit leakage first with `tools/split_audit.py`, evaluate fixed regression baselines (`mean`, `ridge`, `knn`) on the verified audit with `tools/baseline_compare.py`, and flag train-domain extrapolation with `tools/domain_check.py`. Pass `--compact` to reduce JSON output tokens.
 - Separate predictive association from causal interpretation.
 - Record any unavailable raw data or unexecuted calculation as a limitation, not a result.
 

@@ -2,7 +2,7 @@
 """Extract a thesis skeleton for fast, low-cost review (standard library only).
 
 Usage:
-    python3 scripts/thesis_skeleton.py THESIS.(md|txt|docx) [--out skeleton.md] [--json]
+    python3 scripts/thesis_skeleton.py THESIS.(md|txt|docx|pptx|tex|ipynb|pdf) [--out skeleton.md] [--json]
 
 Outputs, in one pass:
 - headings (outline)
@@ -52,13 +52,13 @@ def read_docx(path):
     return blocks
 
 
-def read_text(path):
+def read_text_lines(lines):
     blocks, buf = [], []
     def flush():
         if buf:
             blocks.append((0, ' '.join(s.strip() for s in buf).strip()))
             buf.clear()
-    for line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
+    for line in lines:
         m = re.match(r'^(#{1,6})\s+(.*)', line)
         if m:
             flush()
@@ -69,6 +69,223 @@ def read_text(path):
             buf.append(line)
     flush()
     return blocks
+
+
+def read_text(path):
+    return read_text_lines(Path(path).read_text(encoding='utf-8', errors='replace').splitlines())
+
+
+A_NS = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+P_NS = '{http://schemas.openxmlformats.org/presentationml/2006/main}'
+
+
+def _slide_index(name):
+    m = re.search(r'(\d+)\.xml$', name)
+    return int(m.group(1)) if m else 0
+
+
+def read_pptx(path):
+    blocks = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        slides = sorted(
+            (n for n in names if re.fullmatch(r'ppt/slides/slide\d+\.xml', n)),
+            key=_slide_index,
+        )
+        for slide in slides:
+            idx = _slide_index(slide)
+            root = ElementTree.fromstring(z.read(slide))
+            title_found = False
+            slide_blocks = []
+            for sp in root.iter(f'{P_NS}sp'):
+                ph = sp.find(f'.//{P_NS}ph')
+                ph_type = ph.get('type', '') if ph is not None else ''
+                is_title = ph_type in ('title', 'ctrTitle')
+                for p in sp.iter(f'{A_NS}p'):
+                    text = ''.join(t.text or '' for t in p.iter(f'{A_NS}t')).strip()
+                    if not text:
+                        continue
+                    if is_title and not title_found:
+                        slide_blocks.append((1, text))
+                        title_found = True
+                    else:
+                        slide_blocks.append((0, text))
+            if not title_found:
+                if slide_blocks:
+                    slide_blocks[0] = (1, slide_blocks[0][1])
+                else:
+                    slide_blocks.append((1, f'Slide {idx}'))
+            blocks.extend(slide_blocks)
+            notes_path = f'ppt/notesSlides/notesSlide{idx}.xml'
+            if notes_path in names:
+                nroot = ElementTree.fromstring(z.read(notes_path))
+                for p in nroot.iter(f'{A_NS}p'):
+                    text = ''.join(t.text or '' for t in p.iter(f'{A_NS}t')).strip()
+                    if text:
+                        blocks.append((0, f'[Note] {text}'))
+    return blocks
+
+
+def _strip_tex_comment(line):
+    out = []
+    i = 0
+    while i < len(line):
+        if line[i] == '%' and (i == 0 or line[i - 1] != '\\'):
+            break
+        out.append(line[i])
+        i += 1
+    return ''.join(out)
+
+
+def read_tex(path):
+    raw = Path(path).read_text(encoding='utf-8', errors='replace')
+    levels = {'chapter': 1, 'section': 2, 'subsection': 3, 'subsubsection': 4}
+    sec_re = re.compile(r'^\s*\\(chapter|section|subsection|subsubsection)\*?\{([^}]*)\}')
+    cap_re = re.compile(r'\\caption(?:\[[^\]]*\])?\{([^}]*)\}')
+    blocks, buf = [], []
+
+    def flush():
+        if buf:
+            blocks.append((0, ' '.join(s.strip() for s in buf).strip()))
+            buf.clear()
+
+    for line in raw.splitlines():
+        clean = _strip_tex_comment(line)
+        sm = sec_re.match(clean)
+        if sm:
+            flush()
+            blocks.append((levels[sm.group(1)], sm.group(2).strip()))
+            continue
+        cm = cap_re.search(clean)
+        if cm:
+            flush()
+            blocks.append((0, cm.group(1).strip()))
+            continue
+        if not clean.strip():
+            flush()
+        else:
+            buf.append(clean)
+    flush()
+    return blocks
+
+
+def audit_notebook(path):
+    nb = json.loads(Path(path).read_text(encoding='utf-8'))
+    cells = nb.get('cells', [])
+    if not isinstance(cells, list):
+        raise ValueError('notebook cells must be a list')
+    code_cells = 0
+    unexecuted = []
+    out_of_order = []
+    error_outputs = []
+    nonfinite_outputs = []
+    last_exec = None
+    nonfinite_re = re.compile(r'(?<![A-Za-z_])(?:NaN|nan|Inf|-Inf|inf|-inf)(?![A-Za-z_])')
+    for idx, cell in enumerate(cells, 1):
+        if cell.get('cell_type') != 'code':
+            continue
+        code_cells += 1
+        ec = cell.get('execution_count')
+        if ec is None:
+            unexecuted.append(idx)
+        else:
+            if last_exec is not None and ec <= last_exec:
+                out_of_order.append(idx)
+            last_exec = ec
+        for out in cell.get('outputs', []) or []:
+            otype = out.get('output_type')
+            if otype == 'error':
+                error_outputs.append(idx)
+                continue
+            chunks = []
+            if isinstance(out.get('text'), list):
+                chunks.extend(out['text'])
+            elif isinstance(out.get('text'), str):
+                chunks.append(out['text'])
+            data = out.get('data')
+            if isinstance(data, dict):
+                plain = data.get('text/plain')
+                if isinstance(plain, list):
+                    chunks.extend(plain)
+                elif isinstance(plain, str):
+                    chunks.append(plain)
+            combined = ''.join(chunks)
+            if nonfinite_re.search(combined):
+                nonfinite_outputs.append(idx)
+    return {
+        'code_cells': code_cells,
+        'unexecuted_code_cells': unexecuted,
+        'out_of_order_cells': out_of_order,
+        'error_outputs': sorted(set(error_outputs)),
+        'nonfinite_outputs': sorted(set(nonfinite_outputs)),
+    }
+
+
+def read_ipynb(path):
+    nb = json.loads(Path(path).read_text(encoding='utf-8'))
+    cells = nb.get('cells', [])
+    if not isinstance(cells, list):
+        raise ValueError('notebook cells must be a list')
+    blocks = []
+    for cell in cells:
+        if cell.get('cell_type') != 'markdown':
+            continue
+        src = cell.get('source', [])
+        text = ''.join(src) if isinstance(src, list) else str(src)
+        blocks.extend(read_text_lines(text.splitlines()))
+    return blocks
+
+
+def read_pdf(path):
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        blocks = []
+        for idx, page in enumerate(reader.pages, 1):
+            blocks.append((1, f'Page {idx}'))
+            text = page.extract_text() or ''
+            for para in re.split(r'\n\s*\n', text):
+                cleaned = ' '.join(para.split()).strip()
+                if cleaned:
+                    blocks.append((0, cleaned))
+        return blocks
+    except ImportError:
+        pass
+    try:
+        import fitz
+        doc = fitz.open(str(path))
+        blocks = []
+        for idx, page in enumerate(doc, 1):
+            blocks.append((1, f'Page {idx}'))
+            text = page.get_text('text') or ''
+            for para in re.split(r'\n\s*\n', text):
+                cleaned = ' '.join(para.split()).strip()
+                if cleaned:
+                    blocks.append((0, cleaned))
+        return blocks
+    except ImportError as exc:
+        raise ValueError('PDF support requires optional package pypdf or pymupdf') from exc
+
+
+SUPPORTED_SUFFIXES = ('.md', '.txt', '.docx', '.pptx', '.tex', '.ipynb', '.pdf')
+
+
+def read_blocks(path):
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix == '.docx':
+        return read_docx(path)
+    if suffix == '.pptx':
+        return read_pptx(path)
+    if suffix == '.tex':
+        return read_tex(path)
+    if suffix == '.ipynb':
+        return read_ipynb(path)
+    if suffix == '.pdf':
+        return read_pdf(path)
+    if suffix in ('.md', '.txt'):
+        return read_text(path)
+    raise ValueError('supported documents: ' + ', '.join(SUPPORTED_SUFFIXES))
 
 
 def sentences(text):
@@ -141,7 +358,7 @@ def main(argv=None):
     if not path.exists():
         print(f'not found: {path}', file=sys.stderr)
         return 2
-    blocks = read_docx(path) if path.suffix.lower() == '.docx' else read_text(path)
+    blocks = read_blocks(path)
     data = build(blocks)
     text = json.dumps(data, ensure_ascii=False, indent=1) if a.json else to_markdown(data, path.name)
     if a.out:
